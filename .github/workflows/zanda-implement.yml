@@ -1,0 +1,36 @@
+# Written by /zanda:setup from alanttn/zanda templates/callers. Don't edit by
+# hand: rerun /zanda:setup instead. Agents can't change this file.
+#
+# Implements an issue when it gets the `ready` label, or by hand from the
+# Actions tab (Run workflow, with the issue number). setup-command and
+# test-command are the trusted commands: the agent may run only the test one.
+name: zanda-implement
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to implement
+        required: true
+        type: string
+
+permissions:
+  actions: write   # implement's publish job enables zanda-sweep again (issue #35)
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  implement:
+    if: vars.AGENTS_PAUSED != 'true' && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'ready')
+    concurrency:
+      group: zanda-implement-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+    uses: alanttn/zanda/.github/workflows/implement.yml@v0
+    with:
+      issue: ${{ format('{0}', github.event.issue.number || inputs.issue) }}
+      setup-command: "true"
+      test-command: "true"
+    secrets: inherit
