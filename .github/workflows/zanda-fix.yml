@@ -1,0 +1,71 @@
+# Written by /zanda:setup from alanttn/zanda templates/callers. Don't edit by
+# hand: rerun /zanda:setup instead. Agents can't change this file.
+#
+# Fixes a Zanda PR when the review adds `changes-requested`, when the CI
+# workflow fails on it, when the owner comments `/fix <note>` on it, or by
+# hand from the Actions tab (PR number and reason; `notes` resends the owner's
+# unhandled /fix comments). Only the owner's /fix runs past the budget of 4 fix runs.
+# A failed CI run counts only on Zanda's branches (feat/*, fix/*): CI on other
+# PRs starts no job at all (issue #35).
+name: zanda-fix
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to fix
+        required: true
+        type: string
+      reason:
+        description: What to fix
+        required: true
+        type: choice
+        options: [review, ci, notes, conflict]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  fix:
+    if: >-
+      vars.AGENTS_PAUSED != 'true' && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request_target' && github.event.label.name == 'changes-requested') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') &&
+      (startsWith(github.event.workflow_run.head_branch, 'feat/') || startsWith(github.event.workflow_run.head_branch, 'fix/'))) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      startsWith(github.event.comment.body, '/fix') && github.event.comment.user.login == github.repository_owner))
+    concurrency:
+      # One fix at a time per PR, never cancelled by a newer one (reviews use another group).
+      # Runs that don't qualify get a group of their own, so they never displace a queued fix.
+      group: >-
+        ${{ (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request_target' && github.event.label.name == 'changes-requested') ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+        (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') &&
+        (startsWith(github.event.workflow_run.head_branch, 'feat/') || startsWith(github.event.workflow_run.head_branch, 'fix/'))) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
+        startsWith(github.event.comment.body, '/fix') && github.event.comment.user.login == github.repository_owner))
+        && format('zanda-fix-{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr ||
+        github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch)
+        || format('zanda-fix-skip-{0}', github.run_id) }}
+      cancel-in-progress: false
+    uses: alanttn/zanda/.github/workflows/fix.yml@v0
+    with:
+      pr: ${{ format('{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr || github.event.workflow_run.pull_requests[0].number || '') }}
+      reason: ${{ inputs.reason || '' }}
+      ci-workflow: "ci.yml"
+      setup-command: "true"
+      test-command: "true"
+    secrets: inherit
