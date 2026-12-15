@@ -1,0 +1,18 @@
+# Written by /zanda:setup from alanttn/zanda templates/callers. Don't edit by
+# hand: rerun /zanda:setup instead. Agents can't change this file.
+name: zanda-manual-steps
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  manual-steps:
+    uses: alanttn/zanda/.github/workflows/manual-steps.yml@v0
+    with:
+      bot-login: ${{ vars.ZANDA_BOT_LOGIN || 'zanda-bot[bot]' }}
