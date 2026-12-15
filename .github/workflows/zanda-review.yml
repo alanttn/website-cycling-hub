@@ -1,0 +1,49 @@
+# Written by /zanda:setup from alanttn/zanda templates/callers. Don't edit by
+# hand: rerun /zanda:setup instead. Agents can't change this file.
+#
+# Reviews a Zanda PR after the CI workflow succeeds on it, or by hand from the
+# Actions tab (Run workflow, with the PR number). The reviewer is a non-Claude
+# model (ZANDA_REVIEW_MODEL) through Copilot CLI.
+name: zanda-review
+
+on:
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to review
+        required: true
+        type: string
+
+permissions:
+  actions: write   # review's publish job enables zanda-sweep again (issue #35)
+  checks: read
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  review:
+    # One review per commit: only CI runs for pull_request events that succeeded, on Zanda's
+    # branches (feat/*, fix/*), so CI on other PRs starts no job at all (issue #35).
+    if: >-
+      vars.AGENTS_PAUSED != 'true' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' &&
+      (startsWith(github.event.workflow_run.head_branch, 'feat/') || startsWith(github.event.workflow_run.head_branch, 'fix/'))))
+    concurrency:
+      # A newer review of the same PR cancels this one; fixes use another group.
+      # Runs that don't qualify get a group of their own, so they cancel nothing.
+      group: >-
+        ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' && (startsWith(github.event.workflow_run.head_branch, 'feat/') || startsWith(github.event.workflow_run.head_branch, 'fix/'))))
+        && format('zanda-review-{0}', inputs.pr || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch)
+        || format('zanda-review-skip-{0}', github.run_id) }}
+      cancel-in-progress: true
+    uses: alanttn/zanda/.github/workflows/review.yml@v0
+    with:
+      pr: ${{ format('{0}', inputs.pr || github.event.workflow_run.pull_requests[0].number || '') }}
+      head-sha: ${{ github.event.workflow_run.head_sha || '' }}
+      ci-workflow: "ci.yml"
+    secrets: inherit

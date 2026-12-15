@@ -1,0 +1,45 @@
+# Written by /zanda:setup from alanttn/zanda templates/callers. Don't edit by
+# hand: rerun /zanda:setup instead. Agents can't change this file.
+#
+# Zanda's sweep: finds missed events and stuck work and recovers them, by
+# starting the other zanda-* workflows or labelling `needs-human`. Shell only:
+# it never runs Claude or Copilot itself. It runs after each push to the
+# default branch (a merge can leave other PRs in conflict) and every 6 hours.
+# Run it by hand from the Actions tab too, with `dry-run` to only see what it
+# would do.
+#
+# Idle repos cost nothing (issue #35): with no active work, the sweep disables
+# this workflow; the next implement, review or fix run enables it again.
+# `gh workflow enable zanda-sweep` does it by hand.
+name: zanda-sweep
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only report what the sweep would do
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  sweep:
+    if: vars.AGENTS_PAUSED != 'true'
+    concurrency:
+      group: zanda-sweep
+      cancel-in-progress: false
+    uses: alanttn/zanda/.github/workflows/sweep.yml@v0
+    with:
+      ci-workflow: "ci.yml"
+      dry-run: ${{ inputs.dry-run || false }}
+    secrets: inherit
