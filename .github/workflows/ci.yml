@@ -1,0 +1,94 @@
+# zanda-bootstrap: written by /zanda:setup for a new repository (issue #30).
+#
+# Until the project has a manifest, this passes without doing anything. Once it
+# has one, it installs the dependencies and runs the project's own scripts:
+# - Node (package.json): the scripts typecheck, lint, test and build, each if
+#   present, with pnpm, yarn or npm by lockfile.
+# - Python (pyproject.toml or requirements.txt): pytest, when there are tests.
+# Any other stack fails with a note to write real CI.
+#
+# Agents can't change workflows, so an issue asks for the scripts this runs,
+# not for CI. The owner edits or replaces this file. Keep a job named `ci` (the
+# required check), or rerun /zanda:setup with the new --required-checks.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect the project
+        id: detect
+        run: |
+          if [ -f package.json ]; then stack=node
+          elif [ -f pyproject.toml ] || [ -f requirements.txt ]; then stack=python
+          elif ls go.mod Cargo.toml pom.xml build.gradle build.gradle.kts Gemfile composer.json >/dev/null 2>&1; then stack=other
+          else stack=none
+          fi
+          echo "stack=$stack" >> "$GITHUB_OUTPUT"
+          echo "Project: $stack"
+
+      - name: No project yet
+        if: steps.detect.outputs.stack == 'none'
+        run: echo "No package.json, pyproject.toml or requirements.txt yet; nothing to check."
+
+      - name: Unknown stack
+        if: steps.detect.outputs.stack == 'other'
+        run: |
+          echo "::error::The bootstrap CI only knows Node and Python. Replace .github/workflows/ci.yml with real CI, then rerun /zanda:setup."
+          exit 1
+
+      - name: Set up Node
+        if: steps.detect.outputs.stack == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Node checks
+        if: steps.detect.outputs.stack == 'node'
+        run: |
+          if [ -f pnpm-lock.yaml ]; then pm=pnpm; corepack enable; pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then pm=yarn; corepack enable; yarn install --immutable
+          elif [ -f package-lock.json ]; then pm=npm; npm ci
+          else pm=npm; npm install
+          fi
+          for s in typecheck lint test build; do
+            if node -e "const s = require('./package.json').scripts || {}; process.exit(s['$s'] ? 0 : 1)"; then
+              echo "::group::$pm run $s"
+              "$pm" run "$s"
+              echo "::endgroup::"
+            else
+              echo "No \"$s\" script; skipped."
+            fi
+          done
+
+      - name: Set up Python
+        if: steps.detect.outputs.stack == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Python checks
+        if: steps.detect.outputs.stack == 'python'
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e ".[test]" || pip install -e .; fi
+          if ls tests test_*.py ./*/test_*.py >/dev/null 2>&1; then
+            pip install pytest
+            python -m pytest
+          else
+            echo "No tests yet; skipped."
+          fi
